@@ -382,6 +382,20 @@ impl<'a, T> ViewData<'a, T> {
         *self
     }
 
+    /// Reinterpret the elements of this storage as type `U`.
+    ///
+    /// # Safety
+    ///
+    /// `T` and `U` must have the same size and alignment, and every value of
+    /// `T` must be a valid value of `U`.
+    pub(crate) unsafe fn cast_unchecked<U>(self) -> ViewData<'a, U> {
+        ViewData {
+            ptr: self.ptr as *const U,
+            len: self.len,
+            _marker: PhantomData,
+        }
+    }
+
     /// Return the contents of the storage as a slice.
     ///
     /// # Safety
