@@ -408,6 +408,14 @@ fn cast_kernel<T: 'static, U>(kernel: &dyn ReduceKernel<T>) -> Option<&dyn Reduc
 /// This iterates over slices of the input that are reduced independently and
 /// invokes the kernel on that slice. If the input is not contiguous, the slice
 /// is packed before calling the kernel.
+/// Return a permutation of `0..ndim` which moves the dimensions in `axes` to
+/// the end, preserving the relative order of other dimensions.
+fn reduced_dims_last(ndim: usize, axes: &[usize]) -> Vec<usize> {
+    let kept = (0..ndim).filter(|dim| !axes.contains(dim));
+    let reduced = (0..ndim).filter(|dim| axes.contains(dim));
+    kept.chain(reduced).collect()
+}
+
 fn reduce<T: Copy>(
     pool: &BufferPool,
     input: TensorView<T>,
@@ -485,8 +493,7 @@ fn reduce<T: Copy>(
                 } else {
                     // Permute input so the N reduced dims are last, then iterate
                     // over slices of the inner N dims.
-                    let mut perm: Vec<usize> = (0..input.ndim()).collect();
-                    perm.sort_by_key(|&dim| (resolved_axes.contains(&dim), dim));
+                    let perm = reduced_dims_last(input.ndim(), &resolved_axes);
                     let permuted = input.permuted(&perm);
 
                     for slice in permuted.inner_iter_dyn(resolved_axes.len()) {
