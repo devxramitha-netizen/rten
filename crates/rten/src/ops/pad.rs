@@ -10,8 +10,25 @@ use crate::operator::{
     IntoOpResult, OpError, OpRunContext, Operator, OutputList, OutputType, OutputTypeList,
     OutputTypesContext,
 };
-use crate::ops::map_value_view;
-use crate::value::ValueView;
+use crate::ops::map_view_as_bits;
+use crate::value::{BitCastTo, DataType, ValueType};
+
+/// Conversion from the low bits of a `u32` to an element type.
+trait FromBits {
+    fn from_bits(bits: u32) -> Self;
+}
+
+impl FromBits for i32 {
+    fn from_bits(bits: u32) -> Self {
+        bits as i32
+    }
+}
+
+impl FromBits for i8 {
+    fn from_bits(bits: u32) -> Self {
+        bits as i8
+    }
+}
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum PadMode {
@@ -341,9 +358,29 @@ impl Operator for Pad {
             ));
         }
 
-        map_value_view!(input, x, {
-            let const_val = inputs.get_as(2)?.unwrap_or_default();
-            pad(ctx.pool(), x, &pads, self.mode, const_val).into_op_result()
+        let ValueType::Tensor(dtype) = input.dtype() else {
+            return Err(OpError::UnsupportedType);
+        };
+
+        // Read the padding value as bits, so that `pad` is instantiated once
+        // per element size rather than once per type.
+        let const_bits: u32 = match dtype {
+            DataType::Float => inputs.get_as::<f32>(2)?.unwrap_or_default().to_bits(),
+            DataType::Int32 => inputs.get_as::<i32>(2)?.unwrap_or_default() as u32,
+            DataType::Int8 => inputs.get_as::<i8>(2)?.unwrap_or_default() as u8 as u32,
+            DataType::UInt8 => inputs.get_as::<u8>(2)?.unwrap_or_default() as u32,
+        };
+
+        map_view_as_bits!(input, x, dtype, {
+            pad(
+                ctx.pool(),
+                x,
+                &pads,
+                self.mode,
+                FromBits::from_bits(const_bits),
+            )
+            .map(|out| out.bit_cast_to(dtype))
+            .into_op_result()
         })
     }
 
